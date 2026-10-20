@@ -1,6 +1,6 @@
 import React from 'react';
 import { Github, ExternalLink } from 'lucide-react';
-import CloudArrowsSVG from './maritime/CloudArrowsSVG';
+import logo from '@/assets/logo-orange-vector.png';
 
 const Footer: React.FC = () => {
   return (
@@ -8,7 +8,8 @@ const Footer: React.FC = () => {
       <div className="footer-container">
         <div className="footer-brand">
           <div className="logo-medallion logo-medallion--dark">
-            <CloudArrowsSVG size={32} animate={false} />
+            <img src={logo} alt="App logo" width="32" height="32" />
+            {/* <CloudArrowsSVG size={32} animate={false} /> */}
           </div>
           <p className="footer-tagline">
             Transforming documents into intelligent forms with AI.

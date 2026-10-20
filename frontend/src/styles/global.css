@@ -1023,6 +1023,27 @@ code {
   box-shadow: 0 4px 12px rgba(11, 42, 74, 0.1);
 }
 
+.portfolio-lock-chip {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 42, 74, 0.82);
+  color: var(--white);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.portfolio-card--locked {
+  border-color: rgba(11, 42, 74, 0.1);
+}
+
 .portfolio-body {
   padding: 24px;
   display: flex;
@@ -1063,6 +1084,14 @@ code {
 .mini-arrow:hover {
   background: var(--coral);
   transform: rotate(-45deg);
+}
+
+.mini-arrow--locked,
+.mini-arrow--locked:hover {
+  background: var(--grey-300);
+  color: var(--grey-700);
+  transform: none;
+  cursor: not-allowed;
 }
 
 /* -------------------- SPLIT CTA -------------------- */
@@ -1135,6 +1164,24 @@ code {
   font-size: 15px;
   line-height: 1.7;
   margin-bottom: 28px;
+}
+
+.split-upload-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.split-upload-row .upload-box-container {
+  width: auto;
+  min-width: 0;
+}
+
+.split-upload-row .upload-box-compact {
+  min-height: 46px;
+  margin: 0;
 }
 
 /* ==================== PREVIEW PAGE ==================== */
@@ -2104,6 +2151,7 @@ code {
   font-family: var(--font-heading);
   font-weight: 600;
   font-size: 13px;
+  line-height: 1;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -2124,6 +2172,33 @@ code {
 .sandbox-generate-btn.processing {
   opacity: 0.8;
   cursor: wait;
+}
+
+.split-generate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  line-height: 1;
+  vertical-align: middle;
+  margin: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.split-generate-btn > span {
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .split-upload-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .split-upload-row .upload-box-container {
+    width: 100%;
+  }
 }
 
 /* Standard Base Frame Adjustments */
@@ -2242,7 +2317,7 @@ code {
 .library-date { display: inline-flex; align-items: center; gap: 6px; color: var(--grey-700); font-size: 11px; white-space: nowrap; }
 .library-card-copy { min-height: 128px; padding: 18px 19px 17px; }
 .library-card-overline { color: var(--grey-400); font-size: 9px; font-weight: 700; letter-spacing: .14em; }
-.library-card-copy h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 7px 0 12px; color: var(--navy-900); font: 600 18px/1.35 var(--font-heading); letter-spacing: -.015em; overflow-wrap: anywhere; }
+.library-card-copy h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; margin: 7px 0 12px; color: var(--navy-900); font: 600 18px/1.35 var(--font-heading); letter-spacing: -.015em; overflow-wrap: anywhere; }
 .library-id { color: var(--grey-700); font-size: 11px; }
 .library-id span { margin-left: 5px; color: var(--navy-900); font-weight: 600; }
 .library-card-actions { margin-top: auto; padding: 0 19px 9px; border-top: 1px solid var(--grey-100); }
@@ -2265,6 +2340,94 @@ code {
 @media (max-width: 900px) { .library-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .library-hero { padding: 36px; } .library-hero-mark { right: 135px; } }
 @media (max-width: 620px) { .library-page { padding: 26px 16px 58px; } .library-hero { min-height: 0; align-items: flex-start; flex-direction: column; gap: 26px; padding: 28px 24px; border-radius: 19px; } .library-hero h1 { font-size: 38px; } .library-hero-copy p { font-size: 14px; } .library-hero-aside { width: 100%; flex: auto; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; } .library-count { font-size: 38px; } .library-count-label { margin: 0; } .library-aside-rule { display: none; } .library-hero-mark { right: 14px; bottom: 55px; } .library-hero-mark svg { width: 70px; } .library-hero-aside .btn { grid-column: 1 / -1; justify-self: start; } .library-listing { padding-top: 34px; } .library-listing-head { align-items: stretch; flex-direction: column; } .library-search { width: 100%; } .library-grid { grid-template-columns: 1fr; gap: 14px; } .library-card-copy { min-height: 112px; } }
 @media (prefers-reduced-motion: reduce) { .library-card { animation: none; transition: none; } .library-card:hover { transform: none; } .library-search, .library-icon-button { transition: none; } }
+
+/* Drafts page refinements */
+.drafts-hero {
+  background: linear-gradient(115deg, #123C68 0%, var(--navy-900) 68%, #0D2E54 100%);
+}
+
+.draft-action-row--danger {
+  border-top: 1px solid var(--grey-100);
+}
+
+.draft-delete-button {
+  color: #A94A2D;
+  border-color: #F3C5B5;
+  background: #FFF6F2;
+}
+
+.draft-delete-button:hover {
+  color: #8B3215;
+  border-color: #EBAF9A;
+  background: #FCEDE7;
+}
+
+.draft-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(11, 42, 74, 0.45);
+  backdrop-filter: blur(3px);
+}
+
+.draft-modal-panel {
+  width: min(100%, 460px);
+  background: var(--white);
+  border: 1px solid var(--grey-200);
+  border-radius: 16px;
+  box-shadow: 0 28px 48px -24px rgba(11, 42, 74, 0.55);
+  padding: 24px;
+}
+
+.draft-modal-panel h3 {
+  margin: 0 0 10px;
+  color: var(--navy-900);
+  font: 600 24px/1.2 var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+.draft-modal-panel p {
+  margin: 0;
+  color: var(--grey-700);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.draft-modal-panel p strong {
+  color: var(--navy-900);
+}
+
+.draft-modal-actions {
+  margin-top: 22px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.draft-modal-delete {
+  background: #C9492B;
+  border-color: #C9492B;
+}
+
+.draft-modal-delete:hover {
+  background: #AF3C22;
+  border-color: #AF3C22;
+}
+
+@media (max-width: 620px) {
+  .draft-modal-panel {
+    padding: 20px;
+    border-radius: 14px;
+  }
+
+  .draft-modal-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
 
 /* ==================== SKELETON — PREMIUM LOADING STATE (My Forms) ==================== */
 :root {

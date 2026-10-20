@@ -9,6 +9,7 @@ import {
   Send,
   FolderOpen,
   ArrowRight,
+  Lock,
   Sparkles,
   FileText,
   Zap,
@@ -55,18 +56,21 @@ const TEMPLATES = [
     title: 'Survey',
     subtitle: 'Customer Feedback',
     tag: 'Popular',
+    upcoming: true,
     gradient: 'linear-gradient(135deg, #E8F0FA 0%, #B8D4F0 100%)',
   },
   {
     title: 'Feedback',
     subtitle: 'Product Research',
     tag: 'New',
+    upcoming: true,
     gradient: 'linear-gradient(135deg, #FEE8E0 0%, #FFB8A0 100%)',
   },
   {
     title: 'Quiz',
     subtitle: 'Assessment',
     tag: 'Trending',
+    upcoming: true,
     gradient: 'linear-gradient(135deg, #E6F4EA 0%, #A8D8B9 100%)',
   },
 ];
@@ -411,7 +415,7 @@ return () => ctx.revert();
       </section>
 
       {/* ==================== 4. ASSET SHOWCASE ==================== */}
-      <AssetShowcase />
+      {/* <AssetShowcase /> */}
 
       {/* ==================== 5. NAVY BAND ==================== */}
       <section className="navy-band">
@@ -467,12 +471,21 @@ return () => ctx.revert();
 
         <div className="portfolio-grid">
           {TEMPLATES.map((t) => (
-            <article key={t.title} className="portfolio-card">
+            <article
+              key={t.title}
+              className={`portfolio-card ${t.upcoming ? 'portfolio-card--locked' : ''}`}
+            >
               <div
                 className="portfolio-img"
                 style={{ background: t.gradient }}
               >
                 <span className="portfolio-tag">{t.tag}</span>
+                {t.upcoming && (
+                  <span className="portfolio-lock-chip" aria-label="Incoming template update">
+                    <Lock size={12} />
+                    Incoming update
+                  </span>
+                )}
               </div>
               <div className="portfolio-body">
                 <div>
@@ -480,11 +493,14 @@ return () => ctx.revert();
                   <span className="light">{t.subtitle}</span>
                 </div>
                 <button
-                  className="mini-arrow"
-                  onClick={() => navigate('/')}
-                  aria-label={`Open ${t.title}`}
+                  className={`mini-arrow ${t.upcoming ? 'mini-arrow--locked' : ''}`}
+                  onClick={() => {
+                    if (!t.upcoming) navigate('/');
+                  }}
+                  aria-label={t.upcoming ? `${t.title} template is coming soon` : `Open ${t.title}`}
+                  disabled={t.upcoming}
                 >
-                  <ArrowRight size={14} />
+                  {t.upcoming ? <Lock size={14} /> : <ArrowRight size={14} />}
                 </button>
               </div>
             </article>
@@ -499,18 +515,20 @@ return () => ctx.revert();
             <Eyebrow light>START NOW</Eyebrow>
             <h3>Upload Your File</h3>
             <p>Drop a DOCX or TXT — we'll handle the rest.</p>
-            <UploadBox
-              onFileSelect={handleFileSelect}
-              variant="compact-dark"
-            />
-            <PillButton
-              variant="white"
-              onClick={handleGenerateForm}
-              disabled={!file || uploading}
-              style={{ marginTop: 24 }}
-            >
-              {uploading ? 'PROCESSING...' : 'GENERATE FORM'}
-            </PillButton>
+            <div className="split-upload-row">
+              <UploadBox
+                onFileSelect={handleFileSelect}
+                variant="compact-dark"
+              />
+              <PillButton
+                variant="white"
+                className="split-generate-btn"
+                onClick={handleGenerateForm}
+                disabled={!file || uploading}
+              >
+                {uploading ? 'PROCESSING...' : 'GENERATE FORM'}
+              </PillButton>
+            </div>
           </div>
         </div>
 

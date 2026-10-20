@@ -5,6 +5,7 @@ import { LogOut, User, Menu, X } from 'lucide-react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { useGSAPAnimation } from '@/hooks/useGSAPAnimation';
+import logo from '@/assets/logo-orange-vector.png';
 import CloudArrowsSVG from '@/components/maritime/CloudArrowsSVG';
 import PillButton from '@/components/maritime/PillButton';
 import '../styles/global.css';
@@ -74,7 +75,8 @@ const Navbar: React.FC = () => {
       <div className="navbar-shell">
         <NavLink to="/" className="navbar-logo-pod" end>
           <div className="logo-medallion">
-            <CloudArrowsSVG size={32} animate={false} />
+            <img src={logo} alt="App logo" width="32" height="32" />
+            {/* <CloudArrowsSVG size={32} animate={false} /> */}
           </div>
           <span className="logo-wordmark">
             AI<span className="logo-accent">Forms</span>
