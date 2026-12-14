@@ -11,6 +11,7 @@ if (!import.meta.env.VITE_API_URL) {
 // Create axios instance
 const api = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -19,7 +20,7 @@ const api = axios.create({
 // Request interceptor to add auth token
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('firebaseToken');
+    const token = localStorage.getItem('authToken');
     
     console.log('API Request:', {
       url: config.url,
@@ -61,8 +62,7 @@ api.interceptors.response.use(
       if (error.response.status === 401) {
         console.error('❌ Unauthorized - Token may be invalid or expired');
         // Optionally clear token and redirect to sign in
-        // localStorage.removeItem('firebaseToken');
-        // window.location.href = '/';
+        // Clear the local JWT if an authentication redirect is introduced
       }
       
       if (error.response.status === 404) {

@@ -1,0 +1,7 @@
+# Do not upload local environment files or credential material.
+.env
+.env.*
+**/serviceAccountKey*.json
+node_modules
+dist
+build

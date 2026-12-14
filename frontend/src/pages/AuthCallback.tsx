@@ -87,6 +87,11 @@ const AuthCallback = () => {
         }
 
         if (success === 'true') {
+          const token = searchParams.get('token');
+          if (token) {
+            localStorage.setItem('authToken', token);
+          }
+
           setStatus('success');
           setMessage('Google account connected successfully!');
 
@@ -94,10 +99,7 @@ const AuthCallback = () => {
           localStorage.removeItem('oauth_redirect');
 
           setTimeout(() => {
-            navigate(redirectTo, {
-              state: { googleConnected: true },
-              replace: true,
-            });
+            window.location.replace(redirectTo);
           }, 2000);
         } else {
           setStatus('error');

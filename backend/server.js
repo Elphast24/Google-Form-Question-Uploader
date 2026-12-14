@@ -1,9 +1,13 @@
 // server.js
-require('dotenv').config();
+const loadEnv = require('./config/loadEnv');
+loadEnv();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const cookieParser = require('cookie-parser');
+const { getOAuthConfigStatus } = require('./config/googleAuth');
+const { pingDatabase, getDbConfigStatus } = require('./config/db');
 
 const authRoutes = require('./routes/auth');
 const uploadRoutes = require('./routes/upload');
@@ -22,6 +26,7 @@ app.use(cors({
   credentials: true
 }));
 app.use(morgan('dev'));
+app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -31,7 +36,6 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/upload', uploadRoutes);     // ✔ FIXED — this route now exists
 app.use('/api/forms', formRoutes);
-app.use('/api/auth', authRoutes);
 
 // ===========================
 // Health Check
@@ -51,8 +55,26 @@ app.use(errorHandler);
 // ===========================
 // Start Server
 // ===========================
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+// Vercel imports the Express app as a serverless function. Start a listener
+// only when this file is launched directly for local development.
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+
+    const oauthStatus = getOAuthConfigStatus();
+    console.log('[Startup] OAuth config status:', oauthStatus);
+
+    const dbStatus = getDbConfigStatus();
+    console.log('[Startup] DB config status:', dbStatus);
+
+    pingDatabase()
+      .then((result) => {
+        console.log('[Startup] DB connection status: connected', result);
+      })
+      .catch((error) => {
+        console.error('[Startup] DB connection status: failed', error.message);
+      });
+  });
+}
 
 module.exports = app;

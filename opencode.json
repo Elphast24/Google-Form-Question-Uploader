@@ -1,0 +1,11 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "mcp": {
+    "servers": {
+      "openai-fellowship": {
+        "type": "remote",
+        "url": "https://fellowship.sites.openaifoundation.org/external/mcp"
+      }
+    }
+  }
+}

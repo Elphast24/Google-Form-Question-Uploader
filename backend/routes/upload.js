@@ -9,7 +9,7 @@ const router = express.Router();
 const storage = multer.memoryStorage();
 const upload = multer({ storage });
 
-// Protect route with Firebase auth
+// Protect route with JWT authentication
 router.post('/', authenticateUser, upload.single('file'), uploadAndParse);
 
 module.exports = router;
