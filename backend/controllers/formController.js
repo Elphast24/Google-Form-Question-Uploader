@@ -1,306 +1,199 @@
 const googleFormsService = require('../services/googleFormsService');
-const { db, admin } = require('../config/firebase');
-const { oauth2Client } = require('../config/googleAuth');
+const { createOAuth2Client } = require('../config/googleAuth');
+const { query } = require('../config/db');
 
-/**
- * Save draft form (before creating Google Form)
- */
 const saveDraft = async (req, res, next) => {
   try {
     const { title, questions, draftId } = req.body;
-    const userId = req.user.uid;
+    const userId = req.user.id;
 
-    if (!title || !questions || !Array.isArray(questions)) {
+    if (!title || !Array.isArray(questions)) {
       return res.status(400).json({ error: 'Invalid request. Title and questions are required.' });
     }
 
-    const draftData = {
-      userId: userId,
-      title: title,
-      questions: questions,
-      questionCount: questions.length,
-      status: 'draft',
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    };
-
-    let draftRef;
-    
     if (draftId) {
-      // Update existing draft
-      draftRef = db.collection('drafts').doc(draftId);
-      await draftRef.update(draftData);
-      console.log(`✅ Draft updated: ${draftId}`);
-    } else {
-      // Create new draft
-      draftData.createdAt = admin.firestore.FieldValue.serverTimestamp();
-      draftRef = await db.collection('drafts').add(draftData);
-      console.log(`✅ Draft created: ${draftRef.id}`);
+      const result = await query(`
+        UPDATE drafts
+        SET title = $1, questions = $2, question_count = $3, status = 'draft', updated_at = NOW()
+        WHERE id = $4 AND user_id = $5
+        RETURNING id
+      `, [title, JSON.stringify(questions), questions.length, draftId, userId]);
+
+      if (!result.rows[0]) {
+        return res.status(404).json({ error: 'Draft not found' });
+      }
+
+      return res.json({ success: true, draftId, message: 'Draft updated successfully' });
     }
 
-    res.json({
-      success: true,
-      draftId: draftId || draftRef.id,
-      message: draftId ? 'Draft updated successfully' : 'Draft saved successfully'
-    });
+    const result = await query(`
+      INSERT INTO drafts (user_id, title, questions, question_count, status)
+      VALUES ($1, $2, $3, $4, 'draft')
+      RETURNING id
+    `, [userId, title, JSON.stringify(questions), questions.length]);
+
+    res.json({ success: true, draftId: result.rows[0].id, message: 'Draft saved successfully' });
   } catch (error) {
-    console.error('❌ Save draft error:', error);
+    console.error('Save draft error:', error);
     next(error);
   }
 };
 
-/**
- * Get all drafts for authenticated user
- */
 const getUserDrafts = async (req, res, next) => {
   try {
-    const userId = req.user.uid;
+    const result = await query(`
+      SELECT id, title, questions, question_count, status, created_at, updated_at
+      FROM drafts
+      WHERE user_id = $1
+      ORDER BY updated_at DESC
+    `, [req.user.id]);
 
-    const draftsSnapshot = await db.collection('drafts')
-      .where('userId', '==', userId)
-      .orderBy('updatedAt', 'desc')
-      .get();
-
-    const drafts = [];
-    draftsSnapshot.forEach(doc => {
-      const data = doc.data();
-      drafts.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt?.toDate(),
-        updatedAt: data.updatedAt?.toDate()
-      });
-    });
-
-    res.json({
-      success: true,
-      drafts: drafts,
-      count: drafts.length
-    });
+    res.json({ success: true, drafts: result.rows, count: result.rows.length });
   } catch (error) {
-    console.error('❌ Get drafts error:', error);
     next(error);
   }
 };
 
-/**
- * Get single draft by ID
- */
 const getDraftById = async (req, res, next) => {
   try {
-    const { draftId } = req.params;
-    const userId = req.user.uid;
+    const result = await query(`
+      SELECT id, title, questions, question_count, status, created_at, updated_at
+      FROM drafts
+      WHERE id = $1 AND user_id = $2
+    `, [req.params.draftId, req.user.id]);
 
-    const draftDoc = await db.collection('drafts').doc(draftId).get();
-
-    if (!draftDoc.exists) {
+    if (!result.rows[0]) {
       return res.status(404).json({ error: 'Draft not found' });
     }
 
-    const draftData = draftDoc.data();
-
-    // Check if user owns this draft
-    if (draftData.userId !== userId) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-
-    res.json({
-      success: true,
-      draft: {
-        id: draftDoc.id,
-        ...draftData,
-        createdAt: draftData.createdAt?.toDate(),
-        updatedAt: draftData.updatedAt?.toDate()
-      }
-    });
+    res.json({ success: true, draft: result.rows[0] });
   } catch (error) {
-    console.error('❌ Get draft error:', error);
     next(error);
   }
 };
 
-/**
- * Delete draft
- */
 const deleteDraft = async (req, res, next) => {
   try {
-    const { draftId } = req.params;
-    const userId = req.user.uid;
+    const result = await query(
+      'DELETE FROM drafts WHERE id = $1 AND user_id = $2 RETURNING id',
+      [req.params.draftId, req.user.id]
+    );
 
-    const draftDoc = await db.collection('drafts').doc(draftId).get();
-
-    if (!draftDoc.exists) {
+    if (!result.rows[0]) {
       return res.status(404).json({ error: 'Draft not found' });
     }
 
-    const draftData = draftDoc.data();
-
-    if (draftData.userId !== userId) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-
-    await db.collection('drafts').doc(draftId).delete();
-    console.log(`✅ Draft deleted: ${draftId}`);
-
-    res.json({
-      success: true,
-      message: 'Draft deleted successfully'
-    });
+    res.json({ success: true, message: 'Draft deleted successfully' });
   } catch (error) {
-    console.error('❌ Delete draft error:', error);
     next(error);
   }
 };
 
-/**
- * Generate Google Form from draft or direct submission
- */
 const generateForm = async (req, res, next) => {
   try {
     const { title, questions, draftId } = req.body;
-    const userId = req.user.uid;
 
-    if (!title || !questions || !Array.isArray(questions)) {
+    if (!title || !Array.isArray(questions)) {
       return res.status(400).json({ error: 'Invalid request. Title and questions are required.' });
     }
 
-    // Get user's Google tokens from Firestore
-    const userRef = db.collection('users').doc(userId);
-    const userDoc = await userRef.get();
-    const userData = userDoc.data();
-
-    // Check if user has Google OAuth tokens
-    if (!userData?.googleTokens || !userData.googleTokens.access_token) {
-      return res.status(401).json({ 
-        error: 'Google authentication required',
-        requiresAuth: true 
-      });
+    if (!req.user.access_token) {
+      return res.status(401).json({ error: 'Google authentication required', requiresAuth: true });
     }
 
-    // Set OAuth credentials
-    oauth2Client.setCredentials(userData.googleTokens);
+    const oauth2Client = createOAuth2Client();
+    oauth2Client.setCredentials({
+      access_token: req.user.access_token,
+      refresh_token: req.user.refresh_token
+    });
 
-    // Check if token is expired and refresh if needed
-    if (userData.googleTokens.expiry_date && userData.googleTokens.expiry_date < Date.now()) {
-      console.log('🔄 Refreshing expired Google token...');
-      try {
-        const { credentials } = await oauth2Client.refreshAccessToken();
-        
-        await userRef.update({
-          'googleTokens.access_token': credentials.access_token,
-          'googleTokens.expiry_date': credentials.expiry_date,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        });
-        
-        oauth2Client.setCredentials(credentials);
-        console.log('✅ Token refreshed successfully');
-      } catch (refreshError) {
-        console.error('❌ Token refresh failed:', refreshError);
-        return res.status(401).json({ 
-          error: 'Google authentication expired. Please reconnect your account.',
-          requiresAuth: true 
-        });
+    let credentials = null;
+    const formData = await googleFormsService.createForm(title, questions, oauth2Client);
+
+    if (oauth2Client.credentials.access_token !== req.user.access_token) {
+      credentials = oauth2Client.credentials;
+    }
+
+    if (draftId) {
+      const ownedDraft = await query('SELECT id FROM drafts WHERE id = $1 AND user_id = $2', [draftId, req.user.id]);
+      if (!ownedDraft.rows[0]) {
+        return res.status(404).json({ error: 'Draft not found' });
       }
     }
 
-    // Generate Google Form with authenticated client
-    const formData = await googleFormsService.createForm(
-      title,
-      questions,
-      oauth2Client
-    );
-
-    // Store form metadata in Firestore
-    const formRef = await db.collection('forms').add({
-      userId: userId,
-      title: title,
-      formId: formData.formId,
-      viewUrl: formData.viewUrl,
-      editUrl: formData.editUrl,
-      questionCount: questions.length,
-      questions: questions,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      status: 'published',
-      draftId: draftId || null // Reference to draft if created from draft
-    });
-
-    // If created from draft, optionally delete the draft
-    if (draftId) {
-      await db.collection('drafts').doc(draftId).delete();
-      console.log(`✅ Draft ${draftId} deleted after form creation`);
+    if (credentials?.access_token) {
+      await query(`
+        UPDATE users
+        SET access_token = $1,
+            refresh_token = COALESCE($2, refresh_token),
+            updated_at = NOW()
+        WHERE id = $3
+      `, [credentials.access_token, credentials.refresh_token || null, req.user.id]);
     }
 
-    console.log(`✅ Form created successfully: ${formData.formId}`);
-    console.log(`✅ Saved to Firestore with ID: ${formRef.id}`);
+    const formResult = await query(`
+      INSERT INTO forms (
+        user_id, draft_id, title, form_id, view_url, edit_url,
+        question_count, questions, status
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'published')
+      RETURNING id
+    `, [
+      req.user.id,
+      draftId || null,
+      title,
+      formData.formId,
+      formData.viewUrl,
+      formData.editUrl,
+      questions.length,
+      JSON.stringify(questions)
+    ]);
+
+    if (draftId) {
+      await query('DELETE FROM drafts WHERE id = $1 AND user_id = $2', [draftId, req.user.id]);
+    }
 
     res.json({
       success: true,
       formId: formData.formId,
       viewUrl: formData.viewUrl,
       editUrl: formData.editUrl,
-      firestoreId: formRef.id,
+      databaseId: formResult.rows[0].id,
       questionCount: questions.length
     });
   } catch (error) {
-    console.error('❌ Form generation error:', error);
-    
+    console.error('Form generation error:', error);
+
+    if (error.requiresAuth || error.statusCode === 401) {
+      return res.status(401).json({ error: error.message, requiresAuth: true });
+    }
+
+    if (error.message?.includes('invalid_grant') || error.message?.includes('invalid_credentials')) {
+      return res.status(401).json({ error: 'Google authentication expired. Please reconnect your account.', requiresAuth: true });
+    }
+
     if (error.message?.includes('insufficient authentication scopes')) {
-      return res.status(401).json({ 
-        error: 'Insufficient permissions. Please reconnect your Google account.',
-        requiresAuth: true 
-      });
+      return res.status(401).json({ error: 'Insufficient permissions. Please reconnect your Google account.', requiresAuth: true });
     }
-    
-    if (error.message?.includes('invalid_grant')) {
-      return res.status(401).json({ 
-        error: 'Google authentication expired. Please reconnect your account.',
-        requiresAuth: true 
-      });
-    }
-    
+
     next(error);
   }
 };
 
-/**
- * Get all forms for authenticated user
- */
 const getUserForms = async (req, res, next) => {
   try {
-    const userId = req.user.uid;
+    const result = await query(`
+      SELECT id, title, form_id, view_url, edit_url, question_count, questions,
+             status, created_at, updated_at
+      FROM forms
+      WHERE user_id = $1
+      ORDER BY created_at DESC
+    `, [req.user.id]);
 
-    const formsSnapshot = await db.collection('forms')
-      .where('userId', '==', userId)
-      .orderBy('createdAt', 'desc')
-      .get();
-
-    const forms = [];
-    formsSnapshot.forEach(doc => {
-      const data = doc.data();
-      forms.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt?.toDate(),
-        updatedAt: data.updatedAt?.toDate()
-      });
-    });
-
-    res.json({
-      success: true,
-      forms: forms,
-      count: forms.length
-    });
+    res.json({ success: true, forms: result.rows, count: result.rows.length });
   } catch (error) {
-    console.error('❌ Get user forms error:', error);
     next(error);
   }
 };
 
-module.exports = {
-  saveDraft,
-  getUserDrafts,
-  getDraftById,
-  deleteDraft,
-  generateForm,
-  getUserForms
-};
+module.exports = { saveDraft, getUserDrafts, getDraftById, deleteDraft, generateForm, getUserForms };

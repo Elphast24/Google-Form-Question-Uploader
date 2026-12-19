@@ -113,6 +113,7 @@ export const WorkspacePage = () => {
       if (!user) {
         try {
           await signIn();
+          return;
         } catch {
           formActions.setError('Please sign in to continue');
           return;

@@ -1,27 +1,130 @@
 const { google } = require('googleapis');
-const { oauth2Client } = require('../config/googleAuth');
+const { createOAuth2Client } = require('../config/googleAuth');
+
+const getGoogleErrorDetails = (error) => {
+  const apiError = error.response?.data?.error;
+  const status = error.code || error.status || error.response?.status || apiError?.code || 500;
+  const reason = apiError?.errors?.[0]?.reason || error.cause?.message || '';
+  const message = apiError?.message || error.message || 'Failed to create Google Form';
+  return { status, reason, message };
+};
+
+const isTransientGoogleError = (error) => {
+  const { status, reason } = getGoogleErrorDetails(error);
+  return status >= 500 || reason === 'backendError' || reason === 'rateLimitExceeded';
+};
+
+const checkDriveQuotaExceeded = async (authClient) => {
+  try {
+    const drive = google.drive({ version: 'v3', auth: authClient });
+    const { data } = await drive.about.get({ fields: 'storageQuota' });
+    const limit = Number(data?.storageQuota?.limit);
+    const usage = Number(data?.storageQuota?.usage);
+    return Number.isFinite(limit) && limit > 0 && Number.isFinite(usage) && usage >= limit;
+  } catch {
+    return false;
+  }
+};
+
+const mapGoogleFormsError = async (error, authClient) => {
+  const { status, reason, message } = getGoogleErrorDetails(error);
+  const lower = `${message} ${reason}`.toLowerCase();
+
+  if (reason === 'storageQuotaExceeded' || lower.includes('storage quota')) {
+    const err = new Error('Your Google Drive storage is full. Please free up space in Google Drive or sign in with another Google account.');
+    err.statusCode = 403;
+    return err;
+  }
+
+  if (status === 401 || lower.includes('invalid_grant') || lower.includes('invalid_credentials') || lower.includes('unauthenticated')) {
+    const err = new Error('Google authentication expired. Please reconnect your account.');
+    err.statusCode = 401;
+    err.requiresAuth = true;
+    return err;
+  }
+
+  if (
+    reason === 'insufficientPermissions' ||
+    lower.includes('insufficient authentication scopes') ||
+    lower.includes('insufficient_scope') ||
+    lower.includes('access_token_scope_insufficient')
+  ) {
+    const err = new Error('Insufficient Google permissions. Please reconnect your Google account.');
+    err.statusCode = 401;
+    err.requiresAuth = true;
+    return err;
+  }
+
+  if (status === 429 || reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded') {
+    const err = new Error('Google Forms rate limit reached. Please wait a moment and try again.');
+    err.statusCode = 429;
+    return err;
+  }
+
+  if (reason === 'accessNotConfigured' || lower.includes('has not been used in project') || lower.includes('is disabled')) {
+    const err = new Error('Google Forms API is not enabled for this Google Cloud project.');
+    err.statusCode = 503;
+    return err;
+  }
+
+  if (status === 400) {
+    const err = new Error(`Invalid form data: ${message}`);
+    err.statusCode = 400;
+    return err;
+  }
+
+  if (status >= 500 && await checkDriveQuotaExceeded(authClient)) {
+    const err = new Error('Your Google Drive storage is full. Please free up space in Google Drive or sign in with another Google account.');
+    err.statusCode = 403;
+    return err;
+  }
+
+  const err = new Error(status >= 500 ? 'Google Forms service failed to create the form. Please try again.' : message);
+  err.statusCode = status >= 500 ? 502 : status;
+  return err;
+};
+
+const withRetry = async (fn, authClient, retries = 2) => {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const { status } = getGoogleErrorDetails(error);
+      if (status >= 500 && await checkDriveQuotaExceeded(authClient)) {
+        throw error;
+      }
+      if (attempt === retries || !isTransientGoogleError(error)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
+  }
+};
 
 /**
  * Create Google Form from questions
  */
-const createForm = async (title, questions, accessToken, refreshToken) => {
-  try {
-    // Set OAuth2 credentials
-    oauth2Client.setCredentials({
-      access_token: accessToken,
+const createForm = async (title, questions, authOrAccessToken, refreshToken) => {
+  let authClient = authOrAccessToken;
+  if (!authClient || typeof authClient === 'string') {
+    authClient = createOAuth2Client();
+    authClient.setCredentials({
+      access_token: authOrAccessToken,
       refresh_token: refreshToken
     });
+  }
 
-    const forms = google.forms({ version: 'v1', auth: oauth2Client });
+  try {
+    const forms = google.forms({ version: 'v1', auth: authClient });
 
     // Create new form
-    const createResponse = await forms.forms.create({
+    const createResponse = await withRetry(() => forms.forms.create({
       requestBody: {
         info: {
           title: title
         }
       }
-    });
+    }), authClient);
 
     const formId = createResponse.data.formId;
 
@@ -96,12 +199,12 @@ const createForm = async (title, questions, accessToken, refreshToken) => {
 
     // Batch update form with questions
     if (requests.length > 0) {
-      await forms.forms.batchUpdate({
+      await withRetry(() => forms.forms.batchUpdate({
         formId: formId,
         requestBody: {
           requests: requests
         }
-      });
+      }), authClient);
     }
 
     // Generate URLs
@@ -114,8 +217,8 @@ const createForm = async (title, questions, accessToken, refreshToken) => {
       editUrl: editUrl
     };
   } catch (error) {
-    console.error('Google Forms API error:', error);
-    throw new Error('Failed to create Google Form');
+    console.error('Google Forms API error:', error.response?.data || error);
+    throw await mapGoogleFormsError(error, authClient);
   }
 };
 

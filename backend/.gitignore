@@ -8,9 +8,6 @@ pnpm-lock.yaml
 .env.development
 .env.production
 
-# Firebase
-config/serviceAccountKey.json
-
 # Logs
 logs/
 *.log
@@ -29,3 +26,9 @@ Thumbs.db
 # Build
 dist/
 build/
+.vercel
+.env*
+
+# Firebase
+config/serviceAccountKey*.json
+**/serviceAccountKey*.json

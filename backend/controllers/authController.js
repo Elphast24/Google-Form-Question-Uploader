@@ -1,18 +1,71 @@
-const { oauth2Client, SCOPES } = require('../config/googleAuth');
-const { db, admin } = require('../config/firebase');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const { google } = require('googleapis');
+const {
+  createOAuth2Client,
+  SCOPES,
+  getOAuthConfigStatus,
+  validateOAuthConfig
+} = require('../config/googleAuth');
+const { query } = require('../config/db');
+
+const getOAuthStateCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+  maxAge: 10 * 60 * 1000
+});
 
 /**
  * Initiate Google OAuth2 flow
  */
 const initiateGoogleAuth = (req, res) => {
-  const authUrl = oauth2Client.generateAuthUrl({
-    access_type: 'offline',
-    scope: SCOPES,
-    prompt: 'consent'
-  });
+  try {
+    validateOAuthConfig();
 
-  res.json({ authUrl });
+    const state = crypto.randomBytes(32).toString('hex');
+    res.cookie('oauth_state', state, getOAuthStateCookieOptions());
+
+    const oauth2Client = createOAuth2Client();
+    const authUrl = oauth2Client.generateAuthUrl({
+      access_type: 'offline',
+      scope: SCOPES,
+      prompt: 'consent',
+      include_granted_scopes: true,
+      state
+    });
+
+    res.json({ authUrl });
+  } catch (error) {
+    console.error('OAuth configuration error:', {
+      message: error.message,
+      status: getOAuthConfigStatus()
+    });
+    res.status(error.statusCode || 500).json({
+      error: 'OAuth is not configured on the backend. Check server logs for missing variables.'
+    });
+  }
+};
+
+/**
+ * Issue JWT session
+ */
+const issueSession = (user) => jwt.sign(
+  { userId: user.id, email: user.email },
+  process.env.JWT_SECRET,
+  { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+);
+
+/**
+ * Set session cookie
+ */
+const setSessionCookie = (res, token) => {
+  res.cookie('authToken', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  });
 };
 
 /**
@@ -20,90 +73,116 @@ const initiateGoogleAuth = (req, res) => {
  */
 const handleGoogleCallback = async (req, res) => {
   try {
-    const { code } = req.query;
+    const { code, error, state } = req.query;
+    const expectedState = req.cookies?.oauth_state;
+    res.clearCookie('oauth_state', getOAuthStateCookieOptions());
 
+    if (error) {
+      return res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent(error)}`);
+    }
+    if (!state || !expectedState || state !== expectedState) {
+      return res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent('Invalid OAuth state. Please try again.')}`);
+    }
     if (!code) {
-      return res.status(400).json({ error: 'Authorization code not provided' });
+      return res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent('Authorization code missing')}`);
     }
 
-    // Exchange code for tokens
+    const oauth2Client = createOAuth2Client();
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials(tokens);
 
-    // Get user info from Google
     const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
     const { data } = await oauth2.userinfo.get();
 
-    // Create or update user in Firebase Auth
-    let firebaseUser;
-    try {
-      firebaseUser = await admin.auth().getUserByEmail(data.email);
-    } catch (error) {
-      // Create new user if doesn't exist
-      firebaseUser = await admin.auth().createUser({
-        email: data.email,
-        displayName: data.name,
-        photoURL: data.picture
-      });
+    if (!data.id || !data.email) {
+      throw new Error('Google did not return a user profile');
     }
 
-    // Store user credentials in Firestore
-    await db.collection('users').doc(firebaseUser.uid).set({
-      name: data.name,
-      email: data.email,
-      googleId: data.id,
-      picture: data.picture,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
+    const result = await query(`
+      INSERT INTO users (google_id, email, name, picture, access_token, refresh_token)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (google_id) DO UPDATE SET
+        email = EXCLUDED.email,
+        name = EXCLUDED.name,
+        picture = EXCLUDED.picture,
+        access_token = EXCLUDED.access_token,
+        refresh_token = COALESCE(EXCLUDED.refresh_token, users.refresh_token),
+        updated_at = NOW()
+      RETURNING *
+    `, [data.id, data.email, data.name || null, data.picture || null, tokens.access_token || null, tokens.refresh_token || null]);
 
-    // Create custom Firebase token
-    const customToken = await admin.auth().createCustomToken(firebaseUser.uid);
+    const user = result.rows[0];
+    const token = issueSession(user);
+    setSessionCookie(res, token);
 
-    // Redirect to frontend with token
-    res.redirect(`${process.env.CLIENT_URL}/auth/callback?token=${customToken}`);
-  } catch (error) {
-    console.error('OAuth callback error:', error);
-    res.status(500).json({ error: 'Authentication failed' });
+    res.redirect(`${process.env.CLIENT_URL}/auth/callback?token=${encodeURIComponent(token)}&success=true`);
+  } catch (callbackError) {
+    console.error('OAuth callback error:', callbackError);
+    res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent('Authentication failed')}`);
   }
 };
 
 /**
- * Verify Firebase token
+ * Verify JWT token
  */
 const verifyToken = async (req, res) => {
   try {
-    const { token } = req.body;
+    const bearerToken = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7)
+      : null;
+    const token = req.body?.token || req.query?.token || bearerToken || req.cookies?.authToken;
 
     if (!token) {
-      return res.status(400).json({ error: 'Token not provided' });
+      return res.status(401).json({ error: 'Token not provided' });
     }
 
-    const decodedToken = await admin.auth().verifyIdToken(token);
-    const userDoc = await db.collection('users').doc(decodedToken.uid).get();
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const result = await query(
+      'SELECT id, google_id, email, name, picture FROM users WHERE id = $1',
+      [decoded.userId]
+    );
 
-    if (!userDoc.exists) {
+    if (!result.rows[0]) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const userData = userDoc.data();
-
+    const user = result.rows[0];
     res.json({
-      uid: decodedToken.uid,
-      name: userData.name,
-      email: userData.email,
-      picture: userData.picture
+      uid: user.id,
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      picture: user.picture
     });
   } catch (error) {
-    console.error('Token verification error:', error);
-    res.status(401).json({ error: 'Invalid token' });
+    res.status(401).json({ error: 'Invalid or expired token' });
   }
 };
 
-module.exports = {
-  initiateGoogleAuth,
-  handleGoogleCallback,
-  verifyToken
+/**
+ * Get current user info
+ */
+const getMe = async (req, res) => {
+  const user = req.user;
+  res.json({
+    uid: user.id,
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    picture: user.picture
+  });
 };
+
+/**
+ * Logout user
+ */
+const logout = (req, res) => {
+  res.clearCookie('authToken', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
+  });
+  res.json({ success: true });
+};
+
+module.exports = { initiateGoogleAuth, handleGoogleCallback, verifyToken, getMe, logout };

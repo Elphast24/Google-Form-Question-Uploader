@@ -1,0 +1,5 @@
+# Never upload secrets or local credentials
+.env
+.env.*
+node_modules
+test

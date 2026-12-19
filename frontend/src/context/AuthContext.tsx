@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-  ReactNode,
-} from 'react';
-import { auth, provider, signInWithPopup, signOut as firebaseSignOut } from '../services/firebase';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 
 interface UserType {
   uid: string;
@@ -25,83 +17,69 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
   return context;
 };
 
-interface AuthProviderProps {
-  children: ReactNode;
-}
-
-export const AuthProvider = ({ children }: AuthProviderProps) => {
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<UserType | null>(null);
   const [loading, setLoading] = useState(true);
   const [idToken, setIdToken] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
-      if (firebaseUser) {
-        const token = await firebaseUser.getIdToken();
-        localStorage.setItem('firebaseToken', token);
-        setUser({
-          uid: firebaseUser.uid,
-          name: firebaseUser.displayName,
-          email: firebaseUser.email,
-          picture: firebaseUser.photoURL,
+    const hydrate = async () => {
+      const token = localStorage.getItem('authToken');
+
+      try {
+        const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+        const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+        const response = await fetch(`${apiUrl}/auth/verify`, {
+          headers,
+          credentials: 'include'
         });
+
+        if (!response.ok) throw new Error('Invalid session');
+        const profile = await response.json();
+        setUser(profile);
         setIdToken(token);
-      } else {
+      } catch {
+        localStorage.removeItem('authToken');
         setUser(null);
         setIdToken(null);
-        localStorage.removeItem('firebaseToken');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
-    });
+    };
 
-    return () => unsubscribe();
+    hydrate();
   }, []);
 
   const signIn = async (): Promise<void> => {
-    try {
-      setLoading(true);
-      const result = await signInWithPopup(auth, provider);
-      const token = await result.user.getIdToken();
-      localStorage.setItem('firebaseToken', token);
-      setIdToken(token);
-    } catch (error) {
-      console.error('Sign in error:', error);
-      throw error;
-    } finally {
-      setLoading(false);
-    }
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const response = await fetch(`${apiUrl}/auth/google`, { credentials: 'include' });
+    if (!response.ok) throw new Error('Could not start Google authentication');
+    const { authUrl } = await response.json();
+    window.location.href = authUrl;
   };
 
   const signOut = async (): Promise<void> => {
     try {
-      await firebaseSignOut(auth);
-      localStorage.removeItem('firebaseToken');
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+      await fetch(`${apiUrl}/auth/logout`, { method: 'POST', credentials: 'include' });
+    } finally {
+      localStorage.removeItem('authToken');
       setUser(null);
       setIdToken(null);
-    } catch (error) {
-      console.error('Sign out error:', error);
-      throw error;
     }
   };
 
-  const value: AuthContextType = {
-    user,
-    loading,
-    idToken,
-    signIn,
-    signOut,
-  };
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, loading, idToken, signIn, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
 };
 
 export default AuthContext;
