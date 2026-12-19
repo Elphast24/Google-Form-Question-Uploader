@@ -31,17 +31,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const hydrate = async () => {
       const token = localStorage.getItem('authToken');
-      if (!token) {
-        setUser(null);
-        setIdToken(null);
-        setLoading(false);
-        return;
-      }
 
       try {
         const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+        const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
         const response = await fetch(`${apiUrl}/auth/verify`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers,
           credentials: 'include'
         });
 

@@ -158,6 +158,7 @@ return () => ctx.revert();
     if (!user) {
       try {
         await signIn();
+        return;
       } catch {
         setError('Please sign in to continue');
         return;

@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { google } = require('googleapis');
 const {
@@ -8,6 +9,13 @@ const {
 } = require('../config/googleAuth');
 const { query } = require('../config/db');
 
+const getOAuthStateCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+  maxAge: 10 * 60 * 1000
+});
+
 /**
  * Initiate Google OAuth2 flow
  */
@@ -15,12 +23,16 @@ const initiateGoogleAuth = (req, res) => {
   try {
     validateOAuthConfig();
 
+    const state = crypto.randomBytes(32).toString('hex');
+    res.cookie('oauth_state', state, getOAuthStateCookieOptions());
+
     const oauth2Client = createOAuth2Client();
     const authUrl = oauth2Client.generateAuthUrl({
       access_type: 'offline',
       scope: SCOPES,
       prompt: 'consent',
-      include_granted_scopes: true
+      include_granted_scopes: true,
+      state
     });
 
     res.json({ authUrl });
@@ -61,9 +73,15 @@ const setSessionCookie = (res, token) => {
  */
 const handleGoogleCallback = async (req, res) => {
   try {
-    const { code, error } = req.query;
+    const { code, error, state } = req.query;
+    const expectedState = req.cookies?.oauth_state;
+    res.clearCookie('oauth_state', getOAuthStateCookieOptions());
+
     if (error) {
       return res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent(error)}`);
+    }
+    if (!state || !expectedState || state !== expectedState) {
+      return res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent('Invalid OAuth state. Please try again.')}`);
     }
     if (!code) {
       return res.redirect(`${process.env.CLIENT_URL}/auth/callback?error=${encodeURIComponent('Authorization code missing')}`);

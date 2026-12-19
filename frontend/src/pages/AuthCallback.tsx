@@ -90,6 +90,7 @@ const AuthCallback = () => {
           const token = searchParams.get('token');
           if (token) {
             localStorage.setItem('authToken', token);
+            window.history.replaceState({}, '', '/auth/callback');
           }
 
           setStatus('success');
@@ -195,6 +196,12 @@ const AuthCallback = () => {
                       stroke="url(#orange-grad-a)"
                       strokeWidth="8"
                       strokeLinecap="round"
+                    />
+                    <path
+                      id="checkmark-small"
+                      d="M58,64 L74,80 L104,46"
+                      fill="none"
+                      opacity="0"
                     />
                   </svg>
                 </div>

@@ -164,6 +164,10 @@ const generateForm = async (req, res, next) => {
   } catch (error) {
     console.error('Form generation error:', error);
 
+    if (error.requiresAuth || error.statusCode === 401) {
+      return res.status(401).json({ error: error.message, requiresAuth: true });
+    }
+
     if (error.message?.includes('invalid_grant') || error.message?.includes('invalid_credentials')) {
       return res.status(401).json({ error: 'Google authentication expired. Please reconnect your account.', requiresAuth: true });
     }
