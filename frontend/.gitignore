@@ -8,6 +8,7 @@ pnpm-lock.yaml
 .env.local
 .env.development
 .env.production
+.env.firebase
 
 # Firebase
 config/serviceAccountKey.json
