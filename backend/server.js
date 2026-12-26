@@ -17,11 +17,35 @@ const PORT = process.env.PORT || 5000;
 // ===========================
 // Middleware
 // ===========================
+const normalizeOrigin = (url) => url.trim().replace(/\/+$/, '');
+
+const allowedOrigins = new Set(
+  [
+    ...(process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : []),
+    ...(process.env.FRONTEND_URL ? process.env.FRONTEND_URL.split(',') : []),
+    'https://google-form-question-uploader-front.vercel.app',
+    'http://localhost:5173',
+  ]
+    .map(normalizeOrigin)
+    .filter(Boolean)
+);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser requests (health checks, curl, server-to-server)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.has(normalizeOrigin(origin))) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin ${origin} not allowed by CORS`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
 app.use(helmet());
-app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
-  credentials: true
-}));
+app.use(cors(corsOptions));
 app.use(morgan('dev'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -52,8 +76,10 @@ app.use(errorHandler);
 // ===========================
 // Start Server
 // ===========================
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
 
 module.exports = app;
